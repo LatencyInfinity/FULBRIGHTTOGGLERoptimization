@@ -1,0 +1,293 @@
+
+print("Fullbright GUI - Loaded")
+
+--//====================================================
+--// FULLBRIGHT GUI V3
+--// BRIGHT SKY + PERSISTENT FOG FIX
+--// Toggleable / Draggable
+--//====================================================
+
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+
+local PlayerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+
+--// SETTINGS
+
+local FULLBRIGHT_SETTINGS = {
+    Brightness = 3,
+    ClockTime = 14,
+    Ambient = Color3.new(1, 1, 1),
+    OutdoorAmbient = Color3.new(1, 1, 1),
+    ColorShift_Bottom = Color3.new(1, 1, 1),
+    ColorShift_Top = Color3.new(1, 1, 1),
+    GlobalShadows = false,
+    FogEnd = 1000000,
+    FogStart = 0,
+    ExposureCompensation = 1,
+}
+
+local LIGHTING_PROPERTIES = {
+    "Brightness",
+    "ClockTime",
+    "Ambient",
+    "OutdoorAmbient",
+    "ColorShift_Bottom",
+    "ColorShift_Top",
+    "GlobalShadows",
+    "FogEnd",
+    "FogStart",
+    "ExposureCompensation",
+}
+
+-- Keep Sky so its skybox remains visible.
+-- Remove Atmosphere and other effects that can darken the scene.
+local HIDDEN_EFFECT_CLASSES = {
+    Atmosphere = true,
+    BloomEffect = true,
+    DepthOfFieldEffect = true,
+    SunRaysEffect = true,
+}
+
+--// STATE
+
+local Enabled = false
+local OriginalSettings = {}
+local HiddenEffects = {}
+local Connections = {}
+local ButtonTween
+local applyingSettings = false
+
+--// REMOVE OLDER GUI
+
+local oldGui = PlayerGui:FindFirstChild("FullbrightGUI")
+if oldGui then
+    oldGui:Destroy()
+end
+
+--// EFFECT HANDLING
+
+local function hideEffect(effect)
+    if not Enabled then return end
+    if not effect then return end
+    if not HIDDEN_EFFECT_CLASSES[effect.ClassName] then return end
+    if HiddenEffects[effect] ~= nil then return end
+    if not effect.Parent then return end
+
+    HiddenEffects[effect] = effect.Parent
+    effect.Parent = nil
+end
+
+local function removeExistingEffects()
+    for _, effect in ipairs(Lighting:GetChildren()) do
+        hideEffect(effect)
+    end
+end
+
+local function restoreEffects()
+    for effect, originalParent in pairs(HiddenEffects) do
+        if effect
+            and effect.Parent == nil
+            and originalParent
+            and originalParent.Parent then
+
+            effect.Parent = originalParent
+        end
+    end
+
+    table.clear(HiddenEffects)
+end
+
+--// SAVE LIGHTING
+
+local function saveLightingSettings()
+    table.clear(OriginalSettings)
+
+    for _, property in ipairs(LIGHTING_PROPERTIES) do
+        OriginalSettings[property] = Lighting[property]
+    end
+end
+
+--// APPLY FULLBRIGHT
+
+local function applyFullbrightSettings()
+    if not Enabled or applyingSettings then
+        return
+    end
+
+    applyingSettings = true
+
+    for property, value in pairs(FULLBRIGHT_SETTINGS) do
+        if Lighting[property] ~= value then
+            Lighting[property] = value
+        end
+    end
+
+    applyingSettings = false
+end
+
+--// RESTORE LIGHTING
+
+local function restoreLighting()
+    applyingSettings = true
+
+    for property, value in pairs(OriginalSettings) do
+        Lighting[property] = value
+    end
+
+    applyingSettings = false
+
+    restoreEffects()
+    table.clear(OriginalSettings)
+end
+
+--// GUI
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "FullbrightGUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = PlayerGui
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.new(0, 230, 0, 85)
+Main.Position = UDim2.new(0.5, -115, 0.5, -42)
+Main.BackgroundColor3 = Color3.fromRGB(18, 20, 25)
+Main.BorderSizePixel = 0
+Main.Active = true
+Main.Draggable = true
+Main.Parent = ScreenGui
+
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 12)
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(55, 60, 75)
+Stroke.Parent = Main
+
+--// TITLE
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -20, 0, 28)
+Title.Position = UDim2.new(0, 12, 0, 7)
+Title.BackgroundTransparency = 1
+Title.Text = "FULLBRIGHT"
+Title.TextColor3 = Color3.fromRGB(240, 245, 255)
+Title.TextSize = 15
+Title.Font = Enum.Font.GothamBold
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Main
+
+--// BUTTON
+
+local Toggle = Instance.new("TextButton")
+Toggle.Size = UDim2.new(1, -24, 0, 32)
+Toggle.Position = UDim2.new(0, 12, 0, 43)
+Toggle.BackgroundColor3 = Color3.fromRGB(45, 48, 57)
+Toggle.BorderSizePixel = 0
+Toggle.Text = "FULLBRIGHT: OFF"
+Toggle.TextColor3 = Color3.fromRGB(220, 220, 230)
+Toggle.TextSize = 12
+Toggle.Font = Enum.Font.GothamBold
+Toggle.AutoButtonColor = false
+Toggle.Parent = Main
+
+Instance.new("UICorner", Toggle).CornerRadius = UDim.new(0, 8)
+
+--// BUTTON UPDATE
+
+local function updateButton()
+    local targetColor = Enabled
+        and Color3.fromRGB(35, 155, 95)
+        or Color3.fromRGB(45, 48, 57)
+
+    if ButtonTween then
+        ButtonTween:Cancel()
+        ButtonTween = nil
+    end
+
+    ButtonTween = TweenService:Create(
+        Toggle,
+        TweenInfo.new(0.2),
+        {BackgroundColor3 = targetColor}
+    )
+
+    ButtonTween:Play()
+
+    Toggle.Text = Enabled
+        and "FULLBRIGHT: ON"
+        or "FULLBRIGHT: OFF"
+end
+
+--// TOGGLE
+
+local function setEnabled(state)
+    if Enabled == state then
+        return
+    end
+
+    Enabled = state
+
+    if Enabled then
+        saveLightingSettings()
+        removeExistingEffects()
+        applyFullbrightSettings()
+    else
+        restoreLighting()
+    end
+
+    updateButton()
+end
+
+Toggle.MouseButton1Click:Connect(function()
+    setEnabled(not Enabled)
+end)
+
+--// HIDE NEW LIGHTING EFFECTS
+
+Connections[#Connections + 1] = Lighting.ChildAdded:Connect(function(child)
+    if Enabled then
+        hideEffect(child)
+    end
+end)
+
+--// KEEP FULLBRIGHT ACTIVE THROUGH DAY/NIGHT CHANGES
+
+for _, property in ipairs(LIGHTING_PROPERTIES) do
+    local connection = Lighting:GetPropertyChangedSignal(property):Connect(function()
+        if Enabled and not applyingSettings then
+            local wanted = FULLBRIGHT_SETTINGS[property]
+
+            if Lighting[property] ~= wanted then
+                applyFullbrightSettings()
+            end
+        end
+    end)
+
+    Connections[#Connections + 1] = connection
+end
+
+--// CLEANUP
+
+local function cleanup()
+    if Enabled then
+        Enabled = false
+        restoreLighting()
+    end
+
+    if ButtonTween then
+        ButtonTween:Cancel()
+        ButtonTween = nil
+    end
+
+    for _, connection in ipairs(Connections) do
+        if connection.Connected then
+            connection:Disconnect()
+        end
+    end
+
+    table.clear(Connections)
+end
+
+ScreenGui.Destroying:Connect(cleanup)
+
+print("[Fullbright] V3 Loaded!")
